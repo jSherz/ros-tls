@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Runs ros-tls every day at 10:00, and shows a notification if it fails. See "Running it every day" in README.md. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.jsherz.ros-tls</string>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/me/ros-tls</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <string>venv/bin/python ros-tls.py || { osascript -e 'display notification "See ros-tls.log" with title "ros-tls failed"'; exit 1; }</string>
+    </array>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>AWS_PROFILE</key>
+        <string>ros-tls</string>
+    </dict>
+
+    <!-- If the Mac is asleep at this time, launchd runs the job when it wakes. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>10</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/me/ros-tls/ros-tls.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/me/ros-tls/ros-tls.log</string>
+</dict>
+</plist>
