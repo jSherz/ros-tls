@@ -1,5 +1,8 @@
 .lego/
+.lego.migration.*
 .idea/
+__pycache__/
+ros-tls.log
 ssh.log
 config.json
 venv/
