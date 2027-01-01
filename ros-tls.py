@@ -20,6 +20,7 @@ import time
 
 import certifi
 import paramiko
+from cryptography import x509
 
 __VERSION__ = '1.0.0'
 
@@ -107,11 +108,19 @@ def check_lego_state():
 
 def renew_certificate(host, lego, email):
     """Have lego request a certificate if we have none, or renew it if it is due."""
+    # The local DNS server may answer for the hosts' domain itself and never see the challenge record, so lego only
+    # looks for it on the domain's authoritative servers.
+    command = [lego, 'run', '--path', LEGO_PATH, '--domains', host, '--email', email, '--accept-tos', '--dns',
+               'route53', '--dns.propagation.disable-rns', '--no-random-sleep']
+
+    held = load_certificate(host)
+    if held is not None and held.has_expired():
+        # With ARI, lego names the certificate being replaced, and Let's Encrypt refuses the order if it has since
+        # forgotten that certificate. An expired one is due anyway, so there is nothing to ask ARI.
+        command.append('--ari-disable')
+
     try:
-        result = subprocess.run(
-            [lego, 'run', '--path', LEGO_PATH, '--domains', host, '--email', email, '--accept-tos', '--dns', 'route53',
-             '--no-random-sleep'],
-            stdin=subprocess.DEVNULL, timeout=LEGO_TIMEOUT)
+        result = subprocess.run(command, stdin=subprocess.DEVNULL, timeout=LEGO_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise RosTlsError('lego did not finish within %d minutes' % (LEGO_TIMEOUT // 60))
 
@@ -136,6 +145,13 @@ class Certificate:
         self.key = key_pem
         self.fingerprint = fingerprint(ssl.PEM_cert_to_DER_cert(self.leaf))
         self.name = 'ros-tls-%s-%s-%s' % (host, datetime.date.today().strftime('%Y%m%d'), self.fingerprint[:8])
+
+    def has_expired(self):
+        try:
+            expires = x509.load_pem_x509_certificate(self.leaf.encode('ascii')).not_valid_after_utc
+        except ValueError:
+            return False  # not readable: leave it to lego
+        return expires <= datetime.datetime.now(datetime.timezone.utc)
 
 
 def load_certificate(host):
@@ -384,11 +400,17 @@ def check_host(host, config, lego):
     if certificate is None:
         raise renewal_error or RosTlsError('lego succeeded but stored no certificate')
 
-    if served_fingerprint(host) != certificate.fingerprint:
-        with Router(host, config['sshUser'], config['sshKeyPath']) as router:
-            install_certificate(host, certificate, router)
+    try:
+        if served_fingerprint(host) != certificate.fingerprint:
+            with Router(host, config['sshUser'], config['sshKeyPath']) as router:
+                install_certificate(host, certificate, router)
 
-    log('--> Serving our certificate, valid until %s' % validate_served(host))
+        log('--> Serving our certificate, valid until %s' % validate_served(host))
+    except Exception as e:
+        if renewal_error is None:
+            raise
+        # Often only a consequence, such as the certificate we hold having expired.
+        raise RosTlsError('%s; and then: %s' % (renewal_error, e))
 
     if renewal_error:
         raise renewal_error

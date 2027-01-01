@@ -1,6 +1,7 @@
 """Tests for ros-tls.py. Nothing here touches the network: lego, SSH and HTTPS are all faked."""
 import base64
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
@@ -10,6 +11,10 @@ import subprocess
 import tempfile
 import unittest
 from unittest import mock
+
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
 
 spec = importlib.util.spec_from_file_location('ros_tls', os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                                       'ros-tls.py'))
@@ -26,6 +31,17 @@ def pem(content):
 
 def fingerprint(content):
     return ros_tls.fingerprint(content.encode())
+
+
+def real_pem(days_left):
+    """A self-signed certificate that expires in this many days, or expired that long ago."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, HOST)])
+    expires = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=days_left)
+    certificate = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+                   .serial_number(1).not_valid_before(expires - datetime.timedelta(days=90)).not_valid_after(expires)
+                   .sign(key, hashes.SHA256()))
+    return certificate.public_bytes(serialization.Encoding.PEM).decode()
 
 
 class FakeRouter:
@@ -141,6 +157,7 @@ class RosTlsTest(unittest.TestCase):
         self.lego_exit_codes = {}
         self.lego_version = 'lego version 5.10.3 linux/amd64'
         self.issued = []
+        self.lego_commands = []
         self.untrusted = set()
 
         self.patch(ros_tls.shutil, 'which', lambda _: '/fake/lego')
@@ -174,6 +191,7 @@ class RosTlsTest(unittest.TestCase):
     def run_lego(self, command, **_):
         if command[1] == '--version':
             return subprocess.CompletedProcess(command, 0, self.lego_version)
+        self.lego_commands.append(command)
         host = command[command.index('--domains') + 1]
         code = self.lego_exit_codes.get(host, 0)
         if code == 0:
@@ -287,6 +305,26 @@ class RosTlsTest(unittest.TestCase):
         self.lego_exit_codes[HOST] = 1
         self.assertEqual(self.run_main(), 1)
         self.assert_installed(HOST)
+
+    def test_failed_renewal_is_reported_when_the_certificate_we_hold_does_not_validate(self):
+        self.hold(HOST)
+        self.lego_exit_codes[HOST] = 1
+        self.untrusted.add(HOST)
+        self.assertEqual(self.run_main(), 1)
+        self.assertRegex(self.output, 'FAILED %s: lego failed .*does not validate' % HOST)
+
+    def test_ari_is_disabled_only_for_an_expired_certificate(self):
+        for days_left, disabled in ((-200, True), (10, False)):
+            with self.subTest(days_left=days_left):
+                self.hold(HOST)
+                with open('.lego/certificates/%s.crt' % HOST, 'w') as f:
+                    f.write(real_pem(days_left))
+                self.assertEqual(self.run_main(), 0)
+                self.assertEqual('--ari-disable' in self.lego_commands[-1], disabled)
+
+    def test_ari_is_used_when_we_hold_no_certificate(self):
+        self.assertEqual(self.run_main(), 0)
+        self.assertNotIn('--ari-disable', self.lego_commands[-1])
 
     def test_old_routeros_is_refused(self):
         self.routers[HOST].version = '7.21.4 (stable)'
