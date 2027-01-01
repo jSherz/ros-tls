@@ -320,6 +320,11 @@ class Router:
 
     def remove_certificate(self, name):
         self.change('/certificate/remove [find where name=%s]' % quote(name))
+        if self.values('[/certificate/get $c name]',
+                       ':foreach c in=[/certificate/find where name=%s]' % quote(name)):
+            # Later runs won't come back to it: by then the router serves the certificate we hold.
+            raise RosTlsError('the new certificate is installed, but the router did not delete the previous one: '
+                              'remove "%s" by hand' % name)
 
 
 def is_ours(name, host):
@@ -329,7 +334,7 @@ def is_ours(name, host):
 
 
 def install_certificate(host, certificate, router):
-    """Switch a router to a certificate, and back again if the router doesn't then serve it."""
+    """Switch a router to a certificate, and back again unless the router then serves it and it validates."""
     router.check_version()
     previous = router.https_certificate()
 
@@ -341,6 +346,7 @@ def install_certificate(host, certificate, router):
         router.set_https_certificate(name)
         if not wait_until_served(host, certificate.fingerprint):
             raise RosTlsError('the router does not serve the new certificate (is www-ssl enabled, on port 443?)')
+        validate_served(host)
     except Exception as e:
         if previous == name:
             raise
@@ -350,7 +356,6 @@ def install_certificate(host, certificate, router):
             raise RosTlsError('%s; switching back to "%s" failed too: %s' % (e, previous, rollback_error))
         raise RosTlsError('%s; switched back to "%s"' % (e, previous))
 
-    validate_served(host)
     log('--> New certificate installed')
 
     if previous in ('none', name):

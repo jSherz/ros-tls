@@ -7,8 +7,8 @@ For each host, every run:
 
 1. has `lego` request a certificate, or renew the one we hold if it is due;
 2. compares it with the one the router serves over HTTPS, and stops there if they match;
-3. otherwise imports it over SSH, switches `www-ssl` to it and checks that the router serves it. If it doesn't, `www-ssl`
-   is switched back. The previous certificate is deleted only after all of that, and only if ros-tls created it.
+3. otherwise imports it over SSH, switches `www-ssl` to it and checks that the router serves it and that it
+   validates. If not, `www-ssl` is switched back. The previous certificate is deleted only after all of that, and only if ros-tls created it.
 
 One host failing doesn't stop the others. The exit code is 0 if every host is fine, 1 if any failed and 2 if the run
 could not start.

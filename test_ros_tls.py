@@ -39,6 +39,7 @@ class FakeRouter:
         self.enabled = True
         self.broken = ()  # kinds of file the router fails to import: 'crt', 'key'
         self.stuck = False  # whether www-ssl ignores changes
+        self.keeps_certificates = False  # whether the router refuses to delete certificates
         self.login_error = None
         self.commands = []
         if certificate != 'none':
@@ -101,7 +102,12 @@ class FakeRouter:
         if '/certificate/get $c private-key' in command:
             wanted = re.search(r'find where name="(.+?)"', command).group(1)
             return put(str(entry['key']).lower() for name, entry in self.store.items() if name == wanted)
+        if '/certificate/get $c name' in command:
+            wanted = re.search(r'find where name="(.+?)"', command).group(1)
+            return put(name for name in self.store if name == wanted)
         if '/certificate/remove' in command:
+            if self.keeps_certificates:
+                return 'failure: certificate is in use\r\n'
             del self.store[re.search(r'name="(.+?)"', command).group(1)]
             return ''
         if '/certificate/import' in command:
@@ -247,11 +253,22 @@ class RosTlsTest(unittest.TestCase):
         self.assertEqual(self.run_main(), 1)
         self.assert_untouched(HOST)
 
-    def test_keeps_the_previous_certificate_when_the_new_one_does_not_validate(self):
+    def test_switches_back_when_the_new_certificate_does_not_validate(self):
         self.untrusted.add(HOST)
         self.assertEqual(self.run_main(), 1)
-        self.assertIn(HOST + '.crt_0', self.routers[HOST].store)
-        self.assertEqual(self.run_main(), 1, 'still a failure on the next run')
+        self.assert_untouched(HOST)
+        self.assertIn('switched back', self.output)
+
+        self.untrusted.clear()
+        self.assertEqual(self.run_main(), 0, 'the next run tries again')
+        self.assert_installed(HOST)
+        self.assertNotIn(HOST + '.crt_0', self.routers[HOST].store)
+
+    def test_reports_a_previous_certificate_the_router_did_not_delete(self):
+        self.routers[HOST].keeps_certificates = True
+        self.assertEqual(self.run_main(), 1)
+        self.assert_installed(HOST)
+        self.assertIn('remove "%s.crt_0" by hand' % HOST, self.output)
 
     def test_one_failed_host_does_not_stop_the_others(self):
         self.write_config([HOST, OTHER])
