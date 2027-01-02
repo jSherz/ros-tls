@@ -11,6 +11,7 @@ certificate it holds with the one the router serves, and installs it over SSH if
 - `config.json.example`: the settings the script reads from `config.json`.
 - `com.jsherz.ros-tls.plist.example`: a launchd agent that runs it daily.
 - `requirements.txt`: pinned top-level Python packages only.
+- `.github/dependabot.yml`: opens a monthly pull request updating `requirements.txt`.
 - `README.md`: prerequisites and how to run it.
 - Not committed (see `.gitignore`): `config.json`, `.lego/` (certificates and private keys), `ros-tls.log`, `venv/`.
 
