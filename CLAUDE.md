@@ -11,7 +11,8 @@ certificate it holds with the one the router serves, and installs it over SSH if
 - `config.json.example`: the settings the script reads from `config.json`.
 - `com.jsherz.ros-tls.plist.example`: a launchd agent that runs it daily.
 - `requirements.txt`: pinned top-level Python packages only.
-- `.github/dependabot.yml`: opens a monthly pull request updating `requirements.txt`.
+- `.github/workflows/test.yml`: CI, which runs the tests on macOS, and on Linux with Python 3.9.
+- `.github/dependabot.yml`: opens monthly pull requests updating `requirements.txt` and the actions CI uses.
 - `README.md`: prerequisites and how to run it.
 - Not committed (see `.gitignore`): `config.json`, `.lego/` (certificates and private keys), `ros-tls.log`, `venv/`.
 
@@ -35,7 +36,8 @@ venv/bin/python -m json.tool config.json.example
 
 The first command needs `ensurepip` (on Debian, the `python3-venv` package).
 
-There is no CI: say in the pull request what you ran and what you checked by hand.
+CI runs the same checks on every pull request, and lints the launchd agent on macOS. Its router is fake, so say in the
+pull request what you checked by hand.
 
 ## Never connect to a real router
 
